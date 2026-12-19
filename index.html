@@ -2267,9 +2267,11 @@ async function vocalize(ws){if(S.hk===false)return;const need=[];ws.forEach(w=>(
   try{const a=jp((await sm("Добавь полную огласовку (харакāты) к каждому арабскому предложению, не меняя слов и их порядка. Верни ТОЛЬКО JSON-массив строк той же длины: "+JSON.stringify(need.map(e=>e.s)),{modelTier:"quick"})).text);need.forEach((e,i)=>{if(typeof a[i]=="string"&&strip(a[i])==strip(e.s)){e.s=a[i];e.v=1}});save()}catch(e){}}
 /* Все подходящие предложения слова (с пропуском на месте слова): сначала настоящие, потом шаблонные */
 const boxCands=(w,rl)=>{const q=strip(w.t).toLowerCase().replace(/^to\s+/,"");
-  return shuf((w.ex||[]).slice()).sort((a,b)=>!!a.m-!!b.m).map(e=>{
+  return shuf((w.ex||[]).slice()).sort((a,b)=>!!a.m-!!b.m).map((e,idx)=>{
     const m=[...e.s.matchAll(/[\p{L}\p{M}'’-]+/gu)].find(x=>{const k=strip(x[0]).toLowerCase();return k==q||k=="ال"+q||lemmaTry(k).includes(q)});
-    return m?{pre:e.s.slice(0,m.index),ans:m[0],post:e.s.slice(m.index+m[0].length),t:e.t,m:e.m,k:kindOf(w,rl)}:null}).filter(Boolean)};
+    if(!m)return null;
+    const cleanT=String(e.t||"").replace(/«[^»]*»/g,w.tr||"").trim()||(`Пример со словом «${w.t}».`);
+    return{slotId:`${w.id}_${idx}`,wordId:w.id,pre:e.s.slice(0,m.index),ans:m[0],post:e.s.slice(m.index+m[0].length),t:cleanT,m:e.m,k:kindOf(w,rl)}}).filter(Boolean)};
 async function boxBuild(){const v=SBN,tk=++v.tk,rl=S.rl||"английский";v.busy=1;v.err="";v.note="";v.items=null;v.fill={};v.sel=null;v.chk=0;v.sh=null;rb();
   if(v.cid!="all"&&!S.courses.some(c=>c.id==v.cid)){v.cid="all";v.lid="all"}
   /* в работу идут ТОЛЬКО выученные слова (st>0); невыученные никогда не подмешиваются */
@@ -2287,7 +2289,7 @@ async function boxBuild(){const v=SBN,tk=++v.tk,rl=S.rl||"английский";
   items=shuf(items.slice(0,BOX_MAX));
   if(items.length&&items.length<BOX_MIN)v.note=(v.note?v.note+" ":"")+"Выученных слов пока маловато: получилось "+items.length+" из "+BOX_MIN+" предложений.";
   v.busy=0;
-  if(items.length)Object.assign(v,{items,bank:shuf(items.map((_,i)=>i))});else v.err="Не удалось подобрать предложения. Попробуйте ещё раз.";
+  if(items.length){items=items.map((it,idx)=>Object.assign({},it,{answerId:idx}));Object.assign(v,{items,bank:shuf(items.map((_,i)=>i))})}else v.err="Не удалось подобрать предложения. Попробуйте ещё раз.";
   rb()}
 const hid=async s=>{const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("").slice(0,32)};
 const repLangs=()=>[...new Set(["английский","арабский",...S.courses.map(cl),...Object.values(S.hist||{}).flatMap(h=>Object.keys(h.l||{}))])];
@@ -2434,13 +2436,13 @@ homeB:()=>{const v=SBN,rl=S.rl||"английский",cs=S.courses.filter(c=>cl
   const sc=cs.find(x=>x.id==v.cid),lsn=sc?[...new Set(S.words.filter(w=>w.c==sc.id&&w.st>0).map(w=>w.l))].sort((a,b)=>a-b):[];
   const top=`<div class="row" style="align-items:center"><h2 style="flex:1">Песочница</h2><div class="sbx-bar"><small class="mu">Шрифт</small><button class="chip" style="min-height:32px;padding:0 10px" data-a="sbfs" data-k="-2">A−</button><input type="range" data-f="sbfsr" min="16" max="34" step="1" value="${fs}" style="width:76px"><button class="chip" style="min-height:32px;padding:0 10px" data-a="sbfs" data-k="2">A+</button></div></div>${langs()}`+(cs.length?`<div class="lgs">${[["all","Все курсы"],...cs.map(c=>[c.id,c.title])].map(([k,n])=>`<button class="chip ${k==v.cid?"on":""}" data-a="bcid" data-k="${k}">${esc(n)}</button>`).join("")}</div>`:"")+(sc?`<div class="lgs">${[["all","Все пройденные"],...lsn.map(i=>[i,"Урок "+(i+1)])].map(([k,n])=>`<button class="chip ${String(k)==String(v.lid)?"on":""}" data-a="blid" data-k="${k}">${n}</button>`).join("")}</div>`:"")+(v.note?`<p class="mu">${esc(v.note)}</p>`:"");
   if(v.busy||!v.items)return top+(v.err?`<div class="empty"><p>${esc(v.err)}</p></div><button class="btn" data-a="bnew">Повторить</button>`:`<div class="card g col"><i class="sk"></i><i class="sk" style="width:80%"></i><i class="sk" style="width:60%"></i></div><p class="mu">Подбираю предложения…</p>`);
-  const used=new Set(Object.values(v.fill)),ok=j=>v.chk&&v.fill[j]!=null&&nz(v.items[v.fill[j]].ans)==nz(v.items[j].ans),done=v.items.every((_,j)=>v.fill[j]!=null),good=v.chk&&v.items.every((_,j)=>ok(j)),kinds=[...new Set(v.items.map(i=>i.k))];
+  const used=new Set(Object.values(v.fill)),ok=j=>v.chk&&v.fill[j]!=null&&(v.fill[j]===j||nz(v.items[v.fill[j]].ans)==nz(v.items[j].ans)),done=v.items.every((_,j)=>v.fill[j]!=null),good=v.chk&&v.items.every((_,j)=>ok(j)),kinds=[...new Set(v.items.map(i=>i.k))];
   const nextBlank=v.sel!=null&&v.fill[v.sel]==null?v.sel:v.items.findIndex((_,j)=>v.fill[j]==null);
   return top+`<div class="lgd">${kinds.map(k=>`<span><i style="--kc:${KL[k][1]}"></i>${KL[k][0]}</span>`).join("")}</div>`+
   `<div class="sbx-split" style="--sbfs:${fs}px">`+
     `<div class="sbx-sents cz">`+v.items.map((it,j)=>`<div class="cl"><p dir="${rtl?"rtl":"auto"}" class="${rtl?"ar":""}">${esc(dv(it.pre))}<button class="blank ${nextBlank===j?"sel":""} ${v.chk&&v.fill[j]!=null?(ok(j)?"ok":"bad"):""}" style="--kc:${KL[it.k][1]}" data-a="bblank" data-i="${j}" ${v.fill[j]!=null?'data-dg="f"':""}>${v.fill[j]!=null?esc(dv(v.items[v.fill[j]].ans)):`<span class="ph">[${j+1}·${PH[it.k]}]</span>`}</button>${esc(dv(it.post))}${ok(j)?`<button class="lb" data-a="bwin" data-i="${j}" aria-label="Разбор">💡</button>`:""}</p><small dir="ltr">${esc(it.t)}</small></div>`).join("")+`</div>`+
     `<div class="sbx-bank"><small class="mu" style="text-align:center">Банк слов (тап → в пропуск ${nextBlank>=0?"#"+(nextBlank+1):""})</small><div class="bank">${v.bank.filter(i=>!used.has(i)).map(i=>`<button class="wchip ${rtl?"ar":""}" data-a="bpick" data-i="${i}" data-dg="b">${esc(dv(v.items[i].ans))}</button>`).join("")||`<small class="mu" style="text-align:center">Все слова вставлены</small>`}</div></div>`+
-  `</div>`+(good?`<div class="fb ok"><span class="fi">${ic("check",16)}</span><span>Отлично! Всё верно. Нажмите 💡, чтобы увидеть разбор.</span></div>`:v.chk?`<p class="mu">Нажмите «Проверить» ещё раз после исправления.</p>`:"")+`<div class="row"><button class="btn sec" data-a="bre">Заново</button><button class="btn" data-a="${good?"bnew":"bchk"}" ${done?"":"disabled"}>${good?"Новый текст":"Проверить"}</button></div>`+sheetHtml(v,rl)},
+  `</div>`+(good?`<div class="fb ok"><span class="fi">${ic("check",16)}</span><span>Отлично! Всё верно. Нажмите 💡, чтобы увидеть разбор.</span></div>`:v.chk?`<p class="mu">Нажмите «Проверить» ещё раз после исправления.</p>`:"")+`<div class="row"><button class="btn sec" data-a="bre">Заново</button>${v.chk&&!good?`<button class="btn sec" data-a="bretry">Повторить ошибки</button>`:""}<button class="btn" data-a="${good?"bnew":"bchk"}" ${done?"":"disabled"}>${good?"Новый текст":"Проверить"}</button></div>`+sheetHtml(v,rl)},
 homeA:()=>`<h2>Диалог с ИИ</h2>${aiBn()}<p class="mu">Практикуйте разговор с выученными словами. Слов для практики: ${kwList().length}.</p>${cfg()}<b>Выберите сценарий</b><div class="tg">${SC.map((n,i)=>tile(n,i+1,`data-a="chat" data-k="${n}"`)).join("")}</div>`,
 import:()=>`<h2>Новый курс</h2><label class="drop">${ic("file",36)}Выберите или перетащите файл<small>.csv .tsv .txt .xlsx .docx · слова без перевода переведёт MyMemory / ИИ</small><input type="file" hidden accept=".csv,.tsv,.txt,.xlsx,.xls,.docx"></label><textarea class="in" id="paste" rows="7" placeholder="…или вставьте список:&#10;apple — яблоко&#10;to run — бежать"></textarea><div class="row"><button class="btn sec" data-a="sample">Пример</button><button class="btn" data-a="parse">Разобрать</button></div>`,
 preview:()=>{const m=V.pairs.filter(p=>!p[1].trim()).length;return`<h2>Предпросмотр</h2><input class="in" data-f="title" value="${esc(V.title)}" placeholder="Название курса"><small class="mu">Язык слов курса</small><div class="lgs">${LANGS.map(l=>`<button class="chip ${l==V.clang?"on":""}" data-a="clang" data-k="${l}">${cap(l)}</button>`).join("")}</div><div class="row"><select class="in" data-f="per">${[5,10,15,20].map(n=>`<option value="${n}" ${n==V.per?"selected":""}>${n} слов в уроке</option>`).join("")}</select><button class="btn sec" data-a="swap">${ic("swap",20)} Поменять</button></div><input class="in" data-f="lang" value="${esc(V.lang)}" placeholder="Язык перевода"><p class="mu">Найдено: ${V.pairs.length}${V.bad.length?` · пропущено: ${V.bad.length}`:""}${m?` · без перевода: ${m}`:""}</p>${m?`<button class="btn sec" data-a="tr" ${V.busy?"disabled":""}>${ic("lang",20)} ${V.busy?"Перевожу…":"Перевести автоматически"}</button>`:""}${V.pairs.slice(0,50).map((p,i)=>`<div class="pr"><input class="in" data-f="a" data-i="${i}" value="${esc(p[0])}"><input class="in" data-f="b" data-i="${i}" value="${esc(p[1])}" placeholder="нет перевода"><button class="x" data-a="del" data-i="${i}" aria-label="Удалить">${ic("close",18)}</button></div>`).join("")}${V.pairs.length>50?`<p class="mu">…и ещё ${V.pairs.length-50} слов (редактируются после создания курса)</p>`:""}${V.bad.length?`<details><summary>Не распознано (${V.bad.length})</summary>${V.bad.slice(0,50).map(b=>`<p class="mu">Строка ${b[0]}: ${esc(b[1])} — ${b[2]}</p>`).join("")}</details>`:""}<button class="btn" data-a="make" ${V.pairs.length&&!V.busy?"":"disabled"}>Создать курс</button>`},
@@ -2705,13 +2707,14 @@ function act0(a,d,el){
   case"blid":SBN.lid=d.k=="all"?"all":+d.k;return boxBuild();
   case"bnew":return boxBuild();
   case"bre":SBN.fill={};SBN.sel=null;SBN.chk=0;SBN.sh=null;break;
-  case"bchk":{const v=SBN,bad=v.items.map((_,j)=>j).filter(j=>nz(v.items[v.fill[j]].ans)!=nz(v.items[j].ans));v.chk=1;v.sh=bad.length?{t:"err",l:bad,n:0}:null;break}
+  case"bchk":{const v=SBN,bad=v.items.map((_,j)=>j).filter(j=>v.fill[j]==null||(v.fill[j]!==j&&nz(v.items[v.fill[j]].ans)!=nz(v.items[j].ans)));v.chk=1;v.sh=bad.length?{t:"err",l:bad,n:0}:null;break}
+  case"bretry":{const v=SBN;Object.keys(v.fill).forEach(k=>{const j=+k;if(v.fill[j]!==j&&nz(v.items[v.fill[j]].ans)!=nz(v.items[j].ans))delete v.fill[j]});v.chk=0;v.sh=null;v.sel=v.items.findIndex((_,j)=>v.fill[j]==null);break}
   case"bwin":SBN.sh={t:"win",j:+d.i};break;
   case"bsx":SBN.sh=null;break;
   case"bsn":SBN.sh.n=(SBN.sh.n+1)%SBN.sh.l.length;break;
   case"bai":return boxAI();
-  case"bpick":{const v=SBN,n=v.items.findIndex((_,j)=>v.fill[j]==null),j=v.sel!=null&&v.fill[v.sel]==null?v.sel:n;if(j<0)return;v.fill[j]=+d.i;v.sel=null;v.chk=0;break}
-  case"bblank":{const v=SBN,j=+d.i;if(v.fill[j]!=null)delete v.fill[j];else v.sel=j;v.chk=0;break}
+  case"bpick":{const v=SBN,wid=+d.i;if(Object.values(v.fill).includes(wid))return;const n=v.items.findIndex((_,j)=>v.fill[j]==null),j=v.sel!=null&&v.fill[v.sel]==null?v.sel:n;if(j<0)return;v.fill[j]=wid;v.sel=v.items.findIndex((x,k)=>k!==j&&v.fill[k]==null);v.chk=0;break}
+  case"bblank":{const v=SBN,j=+d.i;if(v.fill[j]!=null){delete v.fill[j];v.sel=j}else v.sel=j;v.chk=0;break}
   case"syn":V={v:"sync"};break;
   case"sbgen":{SB=SB||{};const a=new Uint8Array(12);crypto.getRandomValues(a);SB.code=[...a].map(b=>b.toString(36).padStart(2,"0")).join("").slice(0,20);break}
   case"sbok":return connect();
